@@ -1,0 +1,5 @@
+FORCEFIELD   OPLS_2005
+GRIDFILE /root/project/ecust/wkng42mol/g42mol/4l7v_generation/docking_results/receptor/glide-grid.zip
+LIGANDFILE /root/project/ecust/wkng42mol/g42mol/4l7v_generation/docking_results/dockings/3/ligs_lp.maegz
+PRECISION SP
+POSE_OUTTYPE ligandlib_sd

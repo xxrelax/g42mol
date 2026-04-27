@@ -1,0 +1,50 @@
+dataset:
+  _name_: dna_mol_dataset
+  data_model_name: dna_mol_dataset
+  num_workers: 8
+  batch_size: 8
+project_name: DNA2MOl
+exp_name: pre
+revision: 0
+seed: 48
+debug: false
+no_swan: false
+pretrain: false
+accounting:
+  logdir: ./logs/${project_name}/${exp_name}/${revision}
+  dump_config_path: ${accounting.logdir}/config.yaml
+  swanlab_logdir: ${accounting.logdir}
+  checkpoint_dir: ${accounting.logdir}/checkpoints
+  val_outputs_dir: ${accounting.logdir}/val_outputs
+  test_outputs_dir: ${accounting.logdir}/test_outputs
+devices:
+- 2
+test_only: false
+train:
+  dir_med:
+    mode: false
+    every_n_steps: 1
+    align_margin: null
+    topk_ratio: 1.0
+    eps: 1.0e-08
+    exclude_param_keywords:
+    - decoder
+  epochs: 20
+  ckpt_freq: 1
+  ema_decay: 0.999
+  val_freq: 1
+  optimizer:
+    type: adamw
+    lr: 0.001
+    weight_decay: 0.1
+    beta1: 0.9
+    beta2: 0.999
+  scheduler:
+    type: cosine_warmup_timm
+    t_initial: 4220
+    warmup_t: 42.2
+    warmup_lr_init: 1.0e-06
+    lr_min: 0.0001
+    t_in_epochs: false
+  loss: cross_entropy
+model: null

@@ -1,0 +1,96 @@
+dataset:
+  _name_: dna_mol_dataset
+  data_model_name: dna_mol_dataset
+  num_workers: 0
+  batch_size: 8
+  raw_path: /root/project/ecust/g42mol/data/GatherPairData_pocket8
+  transform:
+    ligand_atom_mode: add_aromatic
+    random_rot: false
+model:
+  _name_: score_diff_net
+  model_name: score_diff_net
+  config:
+    model_mean_type: C0
+    beta_schedule: sigmoid
+    beta_start: 1.0e-07
+    beta_end: 0.002
+    v_beta_schedule: cosine
+    v_beta_s: 0.01
+    num_diffusion_timesteps: 1000
+    loss_v_weight: 100.0
+    sample_time_method: symmetric
+    time_emb_dim: 0
+    time_emb_mode: simple
+    center_pos_mode: protein
+    node_indicator: true
+    model_type: uni_o2
+    num_blocks: 1
+    num_layers: 9
+    hidden_dim: 128
+    n_heads: 16
+    edge_feat_dim: 4
+    num_r_gaussian: 20
+    knn: 5
+    num_node_types: 8
+    act_fn: relu
+    norm: true
+    cutoff_mode: knn
+    ew_net_type: global
+    num_x2h: 1
+    num_h2x: 1
+    r_max: 10.0
+    x2h_out_fc: false
+    sync_twoup: false
+  protein_atom_feature_dim: 27
+  ligand_atom_feature_dim: 13
+  pretrain: true
+  alphabet_size: 5
+  for_representation: false
+  num_conv1d: 5
+  d_inner: 2
+  use_final_conv: false
+project_name: DNA2MOl
+exp_name: pre
+revision: 0
+seed: 48
+debug: false
+no_swan: false
+pretrain: false
+accounting:
+  logdir: ./logs/${project_name}/${exp_name}/${revision}
+  dump_config_path: ${accounting.logdir}/config.yaml
+  swanlab_logdir: ${accounting.logdir}
+  checkpoint_dir: ${accounting.logdir}/checkpoints
+  val_outputs_dir: ${accounting.logdir}/val_outputs
+  test_outputs_dir: ${accounting.logdir}/test_outputs
+devices:
+- 2
+test_only: false
+train:
+  dir_med:
+    mode: false
+    every_n_steps: 1
+    align_margin: null
+    topk_ratio: 1.0
+    eps: 1.0e-08
+    exclude_param_keywords:
+    - decoder
+  epochs: 20
+  ckpt_freq: 1
+  ema_decay: 0.999
+  val_freq: 1
+  optimizer:
+    type: adamw
+    lr: 0.001
+    weight_decay: 0.1
+    beta1: 0.9
+    beta2: 0.999
+  scheduler:
+    type: cosine_warmup_timm
+    t_initial: 4220
+    warmup_t: 42.2
+    warmup_lr_init: 1.0e-06
+    lr_min: 0.0001
+    t_in_epochs: false
+  loss: cross_entropy

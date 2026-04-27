@@ -1,0 +1,120 @@
+dataset:
+  _name_: dna_mol_dataset
+  data_model_name: dna_mol_dataset
+  num_workers: 0
+  batch_size: 8
+  raw_path: /root/project/
+  transform:
+    ligand_atom_mode: add_aromatic
+    random_rot: false
+  val_batch_size: 16
+  test_batch_size: 16
+model:
+  t_min: 0.0001
+  sigma1_coord: 0.03
+  beta1: 1.5
+  use_discrete_t: true
+  discrete_steps: 1000
+  destination_prediction: 1000
+  sampling_strategy: end_back_pmf
+  node_indicator: true
+  time_emb_dim: 1
+  time_emb_mode: simple
+  center_pos_mode: dna
+  pos_init_mode: randn
+  dna_atom_feature_dim: 35
+  ligand_atom_feature_dim: 16
+  net_config:
+    name: unio2net
+    num_blocks: 1
+    num_layers: 9
+    hidden_dim: 128
+    n_heads: 16
+    edge_feat_dim: 4
+    num_r_gaussian: 20
+    knn: 16
+    num_node_types: 8
+    act_fn: relu
+    norm: true
+    cutoff_mode: knn
+    ew_net_type: global
+    num_x2h: 1
+    num_h2x: 1
+    r_max: 10.0
+    x2h_out_fc: false
+    sync_twoup: false
+project_name: DNA2MOl
+exp_name: pre
+revision: 0
+seed: 48
+debug: false
+no_swan: false
+pretrain: false
+accounting:
+  logdir: ./logs/${project_name}/${exp_name}/${revision}
+  dump_config_path: ${accounting.logdir}/config.yaml
+  swanlab_logdir: ${accounting.logdir}
+  checkpoint_dir: ${accounting.logdir}/checkpoints
+  val_outputs_dir: ${accounting.logdir}/val_outputs
+  test_outputs_dir: ${accounting.logdir}/test_outputs
+evaluation:
+  ckpt_path: null
+  batch_size: 100
+  sample_steps: 1000
+  val_sample_steps: 200
+  test_sample_steps: 1000
+  num_samples: 10
+  sample_num_atoms: ref
+  docking_config:
+    mode: vina_score
+    dna_root: ./data/test_set
+    exhaustiveness: 16
+  ligand_path: null
+  dna_path: null
+devices:
+- 3
+test_only: false
+num_sanity_val_steps: 0
+ckpt_path: /root/project/ecust/g42mol/logs/DNA2MOl/pre/0/checkpoints/epoch07-vina-0.96.ckpt
+train:
+  batch_size: 4
+  epochs: 50
+  ckpt_freq: 1
+  ema_decay: 0.999
+  val_freq: 1
+  v_loss_weight: 1
+  optimizer:
+    type: adam
+    lr: 0.0005
+    weight_decay: 0.1
+    beta1: 0.95
+    beta2: 0.999
+  scheduler:
+    type: plateau
+    factor: 0.6
+    patience: 10
+    min_lr: 1.0e-06
+  loss: cross_entropy
+  random_rot: true
+  pos_noise_std: 0
+data:
+  atom_decoder:
+  - H
+  - C
+  - 'N'
+  - O
+  - F
+  - P
+  - S
+  - Cl
+  - Br
+  - I
+  - B
+  transform:
+    ligand_atom_mode: add_aromatic
+  normalizer_dict:
+    pos: 2.0
+docking_config:
+  mode: vina_score
+  dna_root: /root/project/ecust/g42mol/batch_runs/docking
+  exhaustiveness: 16

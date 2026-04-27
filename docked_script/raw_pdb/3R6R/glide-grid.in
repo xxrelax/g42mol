@@ -1,0 +1,4 @@
+FORCEFIELD OPLS_2005
+RECEP_FILE /root/project/ecust/g42mol/docked_script/raw_pdb/3R6R/complex_prepped.mae
+LIGAND_MOLECULE 4
+GRIDFILE /root/project/ecust/g42mol/docked_script/raw_pdb/3R6R/glide-grid.zip

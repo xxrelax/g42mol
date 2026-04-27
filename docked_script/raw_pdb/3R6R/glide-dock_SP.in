@@ -1,0 +1,4 @@
+FORCEFIELD   OPLS_2005
+GRIDFILE /root/project/ecust/g42mol/docked_script/raw_pdb/3R6R/glide-grid.zip
+LIGANDFILE /root/project/ecust/g42mol/docked_script/raw_pdb/3R6R/ligs_lp.mae
+PRECISION SP

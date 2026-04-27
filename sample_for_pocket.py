@@ -1,0 +1,275 @@
+# import argparse
+import os
+import sys
+import json
+# import shutil
+
+# import torch
+import hydra
+from omegaconf import DictConfig, OmegaConf
+# from sklearn.metrics import roc_auc_score
+from torch_geometric.loader import DataLoader
+from torch_geometric.transforms import Compose
+
+# import datetime, pytz
+
+from core.config.config import Config, parse_config
+from core.models.bfn_net import SBDDTrainLoop
+from core.models.model_interface import MInterface
+from core.callbacks.basic import NormalizerCallback
+from core.callbacks.validation_callback_for_sample import (
+    DockingTestCallback,
+    OUT_DIR
+)
+
+
+import core.utils.transformers as trans
+
+from core.datasets.data import PDBDNA, parse_sdf_file
+from core.datasets.pl_data import DNALigandData, torchify_dict
+from core.datasets.pl_data import FOLLOW_BATCH
+
+import pytorch_lightning as pl
+
+from pytorch_lightning import seed_everything
+
+# from absl import logging
+# import glob
+
+from core.evaluation.utils import scoring_func
+from core.evaluation.docking_vina import VinaDockingTask
+from posecheck import PoseCheck
+import numpy as np
+from rdkit import Chem
+
+
+def get_dataloader_from_pdb(cfg):
+    assert cfg.evaluation.dna_path is not None and cfg.evaluation.ligand_path is not None
+    dna_fn, ligand_fn = cfg.evaluation.dna_path, cfg.evaluation.ligand_path
+
+    # load dna and ligand
+    dna = PDBDNA(dna_fn)
+    ligand_dict = parse_sdf_file(ligand_fn)
+    lig_pos = ligand_dict["pos"]
+
+    print('[DEBUG] get_dataloader')
+    print(lig_pos.shape, lig_pos.mean(axis=0))
+
+    pdb_block_pocket = dna.bases_to_pdb_block(
+        dna.query_bases_ligand(ligand_dict, cfg.model.net_config.r_max)
+    )
+    pocket = PDBDNA(pdb_block_pocket)
+    pocket_dict = pocket.to_dict_atom()
+
+    data = DNALigandData.from_dna_ligand_dicts(
+        dna_dict=torchify_dict(pocket_dict),
+        ligand_dict=torchify_dict(ligand_dict),
+    )
+    data.dna_filename = dna_fn
+    data.ligand_filename = ligand_fn
+
+    # transform
+    dna_featurizer = trans.FeaturizeDNAAtom()
+    ligand_featurizer = trans.FeaturizeLigandAtom(cfg.data.transform.ligand_atom_mode)
+    transform_list = [
+        dna_featurizer,
+        ligand_featurizer,
+    ]
+    transform = Compose(transform_list)
+    cfg.model.dna_atom_feature_dim = dna_featurizer.feature_dim
+    cfg.model.ligand_atom_feature_dim = ligand_featurizer.feature_dim
+    print(f"dna feature dim: {cfg.model.dna_atom_feature_dim}, " +
+            f"ligand feature dim: {cfg.model.ligand_atom_feature_dim}")
+
+    # dataloader
+    collate_exclude_keys = ["ligand_nbh_list"]
+    test_set = [transform(data)] * cfg.evaluation.num_samples
+    cfg.evaluation.num_samples = 1
+    test_loader = DataLoader(
+        test_set,
+        batch_size=cfg.evaluation.batch_size,
+        shuffle=False,
+        follow_batch=FOLLOW_BATCH,
+        exclude_keys=collate_exclude_keys
+    )
+
+    cfg.evaluation.docking_config.dna_root = os.path.dirname(os.path.abspath(dna_fn))
+    print(f"dna root: {cfg.evaluation.docking_config.dna_root}")
+
+    return test_loader
+
+
+def call(cfg, dna_fn, ligand_fn, ckpt_path='/root/project/ecust/wkng42mol/g42mol/logs/DNA2MOl/pre/0/checkpoints/epoch20-vina7.69.ckpt',
+         num_samples=10, sample_steps=100, sample_num_atoms='ref', 
+         beta1=1.5, sigma1_coord=0.03, sampling_strategy='end_back', seed=1234):
+    
+    seed_everything(cfg.seed)
+    
+    cfg.evaluation.dna_path = dna_fn
+    cfg.evaluation.ligand_path = ligand_fn
+    cfg.evaluation.ckpt_path = ckpt_path
+    cfg.test_only = True
+    cfg.evaluation.num_samples = num_samples
+    cfg.evaluation.sample_steps = sample_steps
+    cfg.evaluation.sample_num_atoms = sample_num_atoms # or 'prior'
+    cfg.seed = seed
+
+    # print(f"The config of this process is:\n{cfg}")
+
+    print(dna_fn, ligand_fn)
+    test_loader = get_dataloader_from_pdb(cfg)
+    # wandb_logger.log_hyperparams(cfg.todict())
+
+    model =SBDDTrainLoop(config=cfg)
+    trainer = pl.Trainer(
+        default_root_dir=cfg.accounting.logdir,
+        max_epochs=cfg.train.epochs,
+        check_val_every_n_epoch=cfg.train.ckpt_freq,
+        devices=[7],
+        # logger=wandb_logger,
+        num_sanity_val_steps=0,
+        callbacks=[
+            NormalizerCallback(normalizer_dict=cfg.data.normalizer_dict),
+            DockingTestCallback(
+                dataset=None,  # TODO: implement CrossDockGen & NewBenchmark
+                atom_decoder=cfg.data.atom_decoder,
+                atom_enc_mode=cfg.data.transform.ligand_atom_mode,
+                atom_type_one_hot=False,
+                single_bond=True,
+                docking_config=cfg.evaluation.docking_config,
+            ),
+        ],
+    )
+
+    trainer.test(model, dataloaders=test_loader, ckpt_path=cfg.evaluation.ckpt_path)
+
+
+class Metrics:
+    def __init__(self, dna_fn, ref_ligand_fn, ligand_fn):
+        self.dna_fn = dna_fn
+        self.ref_ligand_fn = ref_ligand_fn
+        self.ligand_fn = ligand_fn
+        self.exhaustiveness = 16
+
+    def vina_dock(self, mol):
+        chem_results = {}
+
+        try:
+            # qed, logp, sa, lipinski, ring size, etc
+            chem_results.update(scoring_func.get_chem(mol))
+            chem_results['atom_num'] = mol.GetNumAtoms()
+
+            # docking                
+            vina_task = VinaDockingTask.from_generated_mol(
+                mol, ligand_filename=self.ref_ligand_fn, dna_root='./')
+            score_only_results = vina_task.run(mode='score_only', exhaustiveness=self.exhaustiveness)
+            minimize_results = vina_task.run(mode='minimize', exhaustiveness=self.exhaustiveness)
+            docking_results = vina_task.run(mode='dock', exhaustiveness=self.exhaustiveness)
+
+            chem_results['vina_score'] = score_only_results[0]['affinity']
+            chem_results['vina_minimize'] = minimize_results[0]['affinity']
+            chem_results['vina_dock'] = docking_results[0]['affinity']
+            # chem_results['vina_dock_pose'] = docking_results[0]['pose']
+            return chem_results
+        except Exception as e:
+            print(e)
+        
+        return chem_results
+
+    def pose_check(self, mol):
+        pc = PoseCheck()
+
+        pose_check_results = {}
+
+        dna_ready = False
+        try:
+            pc.load_protein_from_pdb(self.dna_fn)
+            dna_ready = True
+        except ValueError as e:
+            return pose_check_results
+
+        ligand_ready = False
+        try:
+            pc.load_ligands_from_mols([mol])
+            ligand_ready = True
+        except ValueError as e:
+            return pose_check_results
+
+        if ligand_ready:
+            try:
+                strain = pc.calculate_strain_energy()[0]
+                pose_check_results['strain'] = strain
+            except Exception as e:
+                pass
+
+        if dna_ready and ligand_ready:
+            try:
+                clash = pc.calculate_clashes()[0]
+                pose_check_results['clash'] = clash
+            except Exception as e:
+                pass
+
+            try:
+                df = pc.calculate_interactions()
+                columns = np.array([column[2] for column in df.columns])
+                flags = np.array([df[column][0] for column in df.columns])
+                
+                def count_inter(inter_type):
+                    if len(columns) == 0:
+                        return 0
+                    count = sum((columns == inter_type) & flags)
+                    return count
+
+                # ['Hydrophobic', 'HBDonor', 'VdWContact', 'HBAcceptor']
+                hb_donor = count_inter('HBDonor')
+                hb_acceptor = count_inter('HBAcceptor')
+                vdw = count_inter('VdWContact')
+                hydrophobic = count_inter('Hydrophobic')
+
+                pose_check_results['hb_donor'] = hb_donor
+                pose_check_results['hb_acceptor'] = hb_acceptor
+                pose_check_results['vdw'] = vdw
+                pose_check_results['hydrophobic'] = hydrophobic
+            except Exception as e:
+                pass
+
+        for k, v in pose_check_results.items():
+            mol.SetProp(k, str(v))
+
+        return pose_check_results
+    
+    def evaluate(self):
+        mol = Chem.SDMolSupplier(self.ligand_fn, removeHs=False)[0]
+       
+        chem_results = self.vina_dock(mol)
+        pose_check_results = self.pose_check(mol)
+        chem_results.update(pose_check_results)
+
+        return chem_results
+
+
+class NpEncoder(json.JSONEncoder):
+    def default(self, obj):
+        if isinstance(obj, np.integer):
+            return int(obj)
+        if isinstance(obj, np.floating):
+            return float(obj)
+        if isinstance(obj, np.ndarray):
+            return obj.tolist()
+        return super(NpEncoder, self).default(obj)
+
+
+
+@hydra.main(version_base="1.3", config_path="configs", config_name="train_dna2mol")
+def main(cfg: DictConfig):
+    dna_path = "/root/project/ecust/g42mol/4l7v_omly_dna.pdb"
+    ligand_path = "/root/project/ecust/g42mol/mol.sdf"
+
+    call(cfg, dna_path, ligand_path)
+
+    out_fn = "output/0.sdf"
+    metrics = Metrics(dna_path, ligand_path, out_fn).evaluate()
+    print(json.dumps(metrics, indent=4, cls=NpEncoder))
+
+if __name__ == '__main__':
+    main()

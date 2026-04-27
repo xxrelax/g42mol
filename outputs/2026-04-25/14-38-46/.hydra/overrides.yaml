@@ -1,0 +1,2 @@
+- test_only=true
+- train.epochs=1

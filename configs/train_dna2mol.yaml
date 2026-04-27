@@ -1,0 +1,98 @@
+# experience
+defaults:
+  - /datasets@dataset: dna2mol.yaml
+  - /models@model: score_diff_net
+  - _self_
+
+project_name: "DNA2MOl"
+exp_name: "pre"
+revision: 0
+seed: 48
+
+debug: False
+no_swan: False
+pretrain: False
+
+accounting:
+  logdir: ./logs/${project_name}/${exp_name}/${revision}
+  dump_config_path: ${accounting.logdir}/config.yaml
+  swanlab_logdir: ${accounting.logdir}
+  checkpoint_dir: ${accounting.logdir}/checkpoints
+  val_outputs_dir: ${accounting.logdir}/val_outputs
+  test_outputs_dir: ${accounting.logdir}/test_outputs
+
+evaluation:
+  ckpt_path: 
+  batch_size: 100
+  sample_steps: 100
+  val_sample_steps: 200
+  test_sample_steps: 100
+  num_samples: 10
+  sample_num_atoms: ref
+  docking_config:
+    mode: vina_score
+    dna_root: ./data/test_set
+    protein_root: ./data/test_set
+    exhaustiveness: 16
+  ligand_path: 
+  dna_path: 
+
+
+
+devices: [2]
+test_only: False
+num_sanity_val_steps: 0
+
+ckpt_path: # /root/project/ecust/g42mol/logs/DNA2MOl/pre/0/checkpoints/epoch07-vina-0.96.ckpt
+train:
+  batch_size: 4
+  epochs: 50
+  ckpt_freq: 1
+  ema_decay: 0.999
+  val_freq: 1
+  v_loss_weight: 1
+  optimizer: 
+    type: "adam"
+    lr: 5.e-4
+    weight_decay: 0.1
+    beta1: 0.95
+    beta2: 0.999
+  scheduler:
+    # type: cosine_warmup_timm
+    # t_initial: 4220  # 总的训练步数
+    # warmup_t: 42.2   # warmup 步数
+    # warmup_lr_init: 1.0e-06  # warmup 阶段的初始学习率
+    # lr_min: 0.0001  # 最小学习率
+    # t_in_epochs: false  # 使用步数而不是 epoch
+    type: plateau
+    factor: 0.6
+    patience: 10
+    min_lr: 1.e-6
+    # type: cosine_step_decay_step
+    # t_initial: 4440
+    # warmup_t : 44.4          # 余弦覆盖总步数（按你的训练规模设）
+    # lr_min : 1e-6
+    # step_every: 20000            # ✅ 每 10000 step 衰减一次
+    # gamma: 0.4
+    # warmup_steps: 44.4 
+    # warmup_lr_init: 1e-6
+    # t_in_epochs: false
+  loss: cross_entropy
+  random_rot: True
+
+  pos_noise_std: 0  
+# model:
+
+data:
+  atom_decoder: ['H', 'C', 'N', 'O', 'F', 'P', 'S', 'Cl', 'Br', "I", "B"]
+  transform:
+    ligand_atom_mode: add_aromatic
+  normalizer_dict:
+    pos: 2.0
+
+docking_config:
+  mode: vina_score
+  dna_root: /root/project/ecust/g42mol/batch_runs/docking
+  exhaustiveness: 16
+
+
