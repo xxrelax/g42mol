@@ -100,7 +100,7 @@ def get_dataloader_from_pdb(cfg):
 
 
 def call(cfg, dna_fn, ligand_fn, ckpt_path='/root/project/ecust/wkng42mol/g42mol/logs/DNA2MOl/pre/0/checkpoints/epoch20-vina7.69.ckpt',
-         num_samples=10, sample_steps=100, sample_num_atoms='ref', 
+         num_samples=10, sample_steps=100, sample_num_atoms='ref',
          beta1=1.5, sigma1_coord=0.03, sampling_strategy='end_back', seed=1234):
     
     seed_everything(cfg.seed)

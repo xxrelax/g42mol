@@ -129,7 +129,7 @@ class SBDDTrainLoop(pl.LightningModule):
         )
         self.log_dict(
             {
-                'loss_pos': c_loss.mean().item(), 
+                'loss_pos': c_loss.mean().item(),
                 'loss_type': d_loss.mean().item(),
                 'loss_c_ratio': c_loss.mean().item() / loss.item(),
             },
@@ -148,7 +148,7 @@ class SBDDTrainLoop(pl.LightningModule):
         if self.log_time:
             self.time_records = np.vstack((self.time_records, [t0, t1, t2, t3, t4, t5]))
             print(f'step total time: {self.time_records[-1, 0] - self.time_records[-1, 1]}, batch size: {num_graphs}')
-            print(f'\tpl call & data access: {self.time_records[-1, 1] - self.time_records[-2, 0]}')
+            print(f'\tpl call & data access: {self.time_records[-1, 1] - self.time_records[-1, 2]}')
             print(f'\tunwrap data: {self.time_records[-1, 2] - self.time_records[-1, 1]}')
             print(f'\tadd noise & center pos: {self.time_records[-1, 3] - self.time_records[-1, 2]}')
             print(f'\tsample t: {self.time_records[-1, 4] - self.time_records[-1, 3]}')
@@ -167,7 +167,7 @@ class SBDDTrainLoop(pl.LightningModule):
         )
         return out_data_list
         # pass
-    
+
     def test_step(self, batch, batch_idx):
         # TODO change order, samples of the same pocket should be together, reduce dna loading
         out_data_list = []
@@ -184,7 +184,7 @@ class SBDDTrainLoop(pl.LightningModule):
             )
             # for idx, item in enumerate(batch_output):
             out_data_list.append(batch_output)
-                
+
         out_data_list_reorder = []
         for i in range(len(out_data_list[0])):
             for j in range(len(out_data_list)):
@@ -229,10 +229,19 @@ class SBDDTrainLoop(pl.LightningModule):
         elif sample_num_atoms == 'ref':
             batch_ligand = batch.ligand_element_batch
             ligand_num_atoms = scatter_sum(torch.ones_like(batch_ligand), batch_ligand, dim=0).to(ligand_pos.device)
+        elif isinstance(sample_num_atoms, int):
+            # user-specified fixed atom count: same count for every pocket
+            batch_ligand = torch.repeat_interleave(
+                torch.arange(num_graphs, device=dna_pos.device),
+                torch.tensor([sample_num_atoms] * num_graphs, device=dna_pos.device)
+            )
+            ligand_num_atoms = torch.tensor(
+                [sample_num_atoms] * num_graphs, dtype=torch.long, device=dna_pos.device
+            )
         else:
             raise ValueError(f"sample_num_atoms mode: {sample_num_atoms} not supported")
         ligand_cum_atoms = torch.cat([
-            torch.tensor([0], dtype=torch.long, device=ligand_pos.device), 
+            torch.tensor([0], dtype=torch.long, device=ligand_pos.device),
             ligand_num_atoms.cumsum(dim=0)
         ])
         # TODO reuse for visualization and test
@@ -278,7 +287,7 @@ class SBDDTrainLoop(pl.LightningModule):
         ) # List[bool]
 
         # print('[DEBUG]', num_graphs, len(ligand_cum_atoms))
-        
+
         # add necessary dict to new pyg batch
         out_batch.x, out_batch.pos = atom_type, pred_pos
         out_batch.atom_type = torch.tensor(pred_atom_type, dtype=torch.long, device=ligand_pos.device)
@@ -322,6 +331,6 @@ class SBDDTrainLoop(pl.LightningModule):
         self.scheduler, self.get_last_lr = get_scheduler(self.cfg.train, self.optim)
 
         return {
-            'optimizer': self.optim, 
+            'optimizer': self.optim,
             'lr_scheduler': self.scheduler,
         }
